@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Voice Shape Game - Mobile Ready</title>
+    <style>
+        body {
+            margin: 0; padding: 0; overflow: hidden;
+            background: #1a1a2e; font-family: sans-serif;
+            display: flex; justify-content: center; align-items: center; height: 100vh;
+            color: #fff; touch-action: manipulation;
+        }
+        #container { 
+            position: relative; 
+            width: 100vw; 
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        
+        /* HUD (Score & Time) */
+        #ui-header {
+            width: 100%;
+            display: flex;
+            justify-content: space-around;
+            padding: 10px 0;
+            background: rgba(0,0,0,0.3);
+            z-index: 10;
+        }
+        .hud { font-size: 24px; font-weight: bold; color: #0f0; text-shadow: 2px 2px #000; }
+        #time-text { color: #fff; }
+        
+        /* ガイダンス文字 */
+        #status-text {
+            margin-top: 15px;
+            font-size: 18px; 
+            color: #ffde00; 
+            text-align: center; 
+            width: 90%; 
+            text-shadow: 1px 1px #000;
+            z-index: 10;
+        }
+
+        /* 中央の表示エリア */
+        #question-area { 
+            flex: 1;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+        
+        #question-img {
+            max-height: 60vh;
+            max-width: 85vw;
+            object-fit: contain;
+            border: 6px solid #fff;
+            border-radius: 15px;
+            background: #fff;
+            display: none;
+        }
+
+        #finish-text {
+            font-size: 60px;
+            font-weight: bold;
+            color: #ff2e63;
+            -webkit-text-stroke: 2px #fff;
+            display: none;
+            z-index: 15;
+        }
+
+        /* 音声テキスト表示 */
+        #transcript-view {
+            width: 85%;
+            margin-bottom: 20px;
+            font-size: 18px; 
+            color: #00d2ff;
+            background: rgba(0,0,0,0.7); 
+            padding: 12px; 
+            border-radius: 25px;
+            border: 1px solid #00d2ff;
+            text-align: center;
+            z-index: 10;
+        }
+
+        /* 正解の丸 */
+        .correct-circle {
+            position: absolute;
+            width: 250px; height: 250px; border: 30px solid #f00; border-radius: 50%; 
+            display: none; box-shadow: 0 0 20px #000; z-index: 20;
+            pointer-events: none;
+        }
+
+        @media (min-width: 768px) {
+            .hud { font-size: 40px; }
+            #status-text { font-size: 28px; }
+            #question-img { max-height: 500px; }
+            #finish-text { font-size: 120px; }
+            #transcript-view { font-size: 24px; width: 60%; }
+            .correct-circle { width: 400px; height: 400px; border-width: 50px; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="container">
+    <div id="ui-header">
+        <div class="hud" id="score-text">Score: 0</div>
+        <div class="hud" id="time-text">Time: 60</div>
+    </div>
+    
+    <div id="status-text">画面をタップしてスタート</div>
+
+    <div id="question-area">
+        <img id="question-img" src="" alt="question">
+        <div id="finish-text">FINISH</div>
+        <div id="correct-circle" class="correct-circle"></div>
+    </div>
+
+    <div id="transcript-view">待機中...</div>
+</div>
+
+<script>
+    const scoreText = document.getElementById('score-text');
+    const timeText = document.getElementById('time-text');
+    const statusText = document.getElementById('status-text');
+    const questionImg = document.getElementById('question-img');
+    const finishText = document.getElementById('finish-text');
+    const correctCircle = document.getElementById('correct-circle');
+    const transcriptView = document.getElementById('transcript-view');
+
+    let score = 0;
+    let timeLeft = 60;
+    let gameStarted = false;
+    let currentImgId = 0;
+    let lastImgId = -1; 
+    let startTime = 0;
+    let isProcessing = false;
+    let recognitionStarted = false;
+
+    // --- キーワード設定 ---
+    const COLORS = {
+        BLUE:   ["あお", "青", "アオ", "ブルー"],
+        RED:    ["あか", "赤", "アカ", "レッド"],
+        YELLOW: ["きいろ", "黄色", "キイロ", "イエロー"],
+        BLACK:  ["くろ", "黒", "クロ", "ブラック"],
+        GREEN:  ["みどり", "緑", "ミドリ", "グリーン"]
+    };
+
+    const SHAPES = {
+        GOKAKU:   ["ごかくけい", "五角形", "ごかくきい", "合格", "語学", "5角形"],
+        SANKAKU:  ["さんかくけい", "三角形", "さんかくきい", "3角形"],
+        SHIKAKU:  ["しかくけい", "四角形", "しかくきい", "資格", "視覚", "死角", "4角形"],
+        HOSHI:    ["ほし", "星", "ホシ", "★", "スター"],
+        MARU:     ["まる", "丸", "マル", "円", "サークル"]
+    };
+
+    const masterData = {};
+    const colorGroups = [COLORS.BLUE, COLORS.RED, COLORS.YELLOW, COLORS.BLACK, COLORS.GREEN];
+    const shapeGroups = [SHAPES.GOKAKU, SHAPES.SANKAKU, SHAPES.SHIKAKU, SHAPES.HOSHI, SHAPES.MARU];
+
+    let id = 1;
+    for (let c of colorGroups) {
+        for (let s of shapeGroups) {
+            masterData[id] = { colorKeywords: c, shapeKeywords: s };
+            id++;
+        }
+    }
+
+    const synth = window.speechSynthesis;
+    function speak(text) {
+        if (!text) return;
+        const uttr = new SpeechSynthesisUtterance(text);
+        uttr.lang = 'ja-JP';
+        synth.speak(uttr);
+    }
+
+    let audioCtx;
+    function beep() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(700, audioCtx.currentTime);
+        osc.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.1);
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'ja-JP';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+
+    recognition.onstart = () => {
+        if (!gameStarted) startGameSession();
+        recognitionStarted = true;
+    };
+
+    recognition.onresult = (event) => {
+        if (!gameStarted || isProcessing) return;
+
+        let resultText = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+            resultText += event.results[i][0].transcript;
+        }
+        
+        transcriptView.textContent = resultText;
+        const target = masterData[currentImgId];
+        
+        // 2段階判定
+        const colorMatch = target.colorKeywords.find(keyword => resultText.includes(keyword));
+        if (colorMatch) {
+            const shapeMatch = target.shapeKeywords.find(keyword => resultText.includes(keyword));
+            if (shapeMatch) {
+                handleCorrect();
+            }
+        }
+    };
+
+    recognition.onend = () => {
+        // モバイル環境では無音状態が続くと停止するため自動再開
+        if (gameStarted) {
+            try { recognition.start(); } catch (e) {}
+        }
+    };
+
+    function initGame() {
+        if (gameStarted) return;
+        
+        // iOS/Android向けにAudioContextを初期化
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        audioCtx.resume();
+
+        score = 0;
+        scoreText.textContent = `Score: ${score}`;
+        statusText.textContent = "声を待っています...";
+        finishText.style.display = "none";
+        
+        try {
+            recognition.start();
+        } catch(e) {
+            if (recognitionStarted) startGameSession();
+        }
+    }
+
+    function startGameSession() {
+        timeLeft = 60;
+        lastImgId = -1; 
+        gameStarted = true;
+        isProcessing = false;
+        startTime = Date.now();
+        statusText.textContent = "「青 五角形」のように言ってね"; 
+        questionImg.style.display = "block";
+        speak("スタート");
+        generateQuestion();
+        updateTimer();
+    }
+
+    function generateQuestion() {
+        let newId;
+        do {
+            newId = Math.floor(Math.random() * 25) + 1;
+        } while (newId === lastImgId);
+
+        currentImgId = newId;
+        lastImgId = currentImgId; 
+        
+        questionImg.src = `${currentImgId}.jpg`;
+        transcriptView.textContent = "聞き取り中...";
+    }
+
+    function handleCorrect() {
+        isProcessing = true;
+        score++;
+        scoreText.textContent = `Score: ${score}`;
+        beep();
+        
+        correctCircle.style.display = "block";
+
+        setTimeout(() => {
+            correctCircle.style.display = "none";
+            isProcessing = false;
+            if (gameStarted) generateQuestion();
+        }, 500); 
+    }
+
+    function updateTimer() {
+        if (!gameStarted) return;
+        const now = Date.now();
+        const elapsed = Math.floor((now - startTime) / 1000);
+        timeLeft = Math.max(0, 60 - elapsed);
+        timeText.textContent = `Time: ${timeLeft}`;
+        if (timeLeft <= 0) endGame();
+        else requestAnimationFrame(updateTimer);
+    }
+
+    function endGame() {
+        gameStarted = false;
+        questionImg.style.display = "none";
+        finishText.style.display = "block";
+        speak(`${score}点です`);
+        statusText.textContent = "画面をタップしてリスタート";
+        recognition.stop();
+    }
+
+    // スマホでの操作性を高めるためclick（タップ）イベントで全てを制御
+    window.addEventListener('click', () => {
+        initGame();
+    });
+
+    // PC用ショートカット
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') initGame();
+    });
+</script>
+</body>
+</html>
