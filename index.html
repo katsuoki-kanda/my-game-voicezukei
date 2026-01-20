@@ -109,10 +109,10 @@
 <div id="container">
     <div id="ui-header">
         <div class="hud" id="score-text">Score: 0</div>
-        <div class="hud" id="time-text">Time: 60</div>
+        <div class="hud" id="time-text">Time: 90</div>
     </div>
     
-    <div id="status-text">画面をタップしてスタート</div>
+    <div id="status-text">画面をクリックしてスタート</div>
 
     <div id="question-area">
         <img id="question-img" src="" alt="question">
@@ -133,7 +133,7 @@
     const transcriptView = document.getElementById('transcript-view');
 
     let score = 0;
-    let timeLeft = 60;
+    let timeLeft = 90;
     let gameStarted = false;
     let currentImgId = 0;
     let lastImgId = -1; 
@@ -249,7 +249,7 @@
     }
 
     function startGameSession() {
-        timeLeft = 60;
+        timeLeft = 90;
         lastImgId = -1; 
         gameStarted = true;
         isProcessing = false;
@@ -293,7 +293,7 @@
         if (!gameStarted) return;
         const now = Date.now();
         const elapsed = Math.floor((now - startTime) / 1000);
-        timeLeft = Math.max(0, 60 - elapsed);
+        timeLeft = Math.max(0, 90 - elapsed);
         timeText.textContent = `Time: ${timeLeft}`;
         if (timeLeft <= 0) endGame();
         else requestAnimationFrame(updateTimer);
@@ -304,7 +304,7 @@
         questionImg.style.display = "none";
         finishText.style.display = "block";
         speak(`${score}点です`);
-        statusText.textContent = "画面をタップしてリスタート";
+        statusText.textContent = "画面をクリックしてリスタート";
         recognition.stop();
     }
 
@@ -321,3 +321,4 @@
 </body>
 
 </html>
+
